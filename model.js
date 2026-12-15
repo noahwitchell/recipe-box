@@ -2,14 +2,16 @@
 (function (root) {
   'use strict';
 
-  const CATEGORIES = ['Breakfast', 'Lunch', 'Dinner', 'Soups', 'Salads', 'Sides', 'Appetizers & Snacks', 'Baked Goods', 'Dessert', 'Sauces & Canning', 'Drinks'];
-  const DUD_DAYS = 60;                       // a dud leaves the box this many days after it was marked
+  // Everything about a recipe other than its stars is a tag. PINNED tags are always listed first; STARTERS are offered even before they're used.
+  const PINNED = ['Weekly rotation', 'Family classic'];
+  const STARTERS = [...PINNED, 'Breakfast', 'Lunch', 'Dinner', 'Soups', 'Salads', 'Sides', 'Appetizers & Snacks', 'Baked Goods', 'Dessert', 'Sauces & Canning', 'Drinks'];
+  const KEEP_DAYS = 60;                      // a deleted recipe can be put back for this many days
   const DAY = 86400000;
 
   const TEXT = ['title', 'source', 'url', 'servings', 'time', 'ingredients', 'steps', 'notes'];
   function blank() {
-    return { id: '', title: '', cats: [], tags: [], source: '', url: '', servings: '', time: '', ingredients: '', steps: '', notes: '',
-      rating: 0, again: false, classic: false, dudAt: 0, removedAt: 0, photos: [], cooked: [], added: 0, updated: 0 };
+    return { id: '', title: '', tags: [], source: '', url: '', servings: '', time: '', ingredients: '', steps: '', notes: '',
+      rating: 0, removedAt: 0, photos: [], cooked: [], added: 0, updated: 0 };
   }
   // Make any object read from a file safe to use.
   function clean(o) {
@@ -17,13 +19,20 @@
     if (!o || typeof o !== 'object') return r;
     r.id = String(o.id || '');
     for (const k of TEXT) r[k] = typeof o[k] === 'string' ? o[k] : '';
-    for (const k of ['cats', 'tags', 'photos']) r[k] = Array.isArray(o[k]) ? [...new Set(o[k].filter(x => typeof x === 'string' && x.trim()))] : [];
+    const strings = a => Array.isArray(a) ? a.filter(x => typeof x === 'string' && x.trim()) : [];
+    r.photos = [...new Set(strings(o.photos))];
+    // Files from before tags had separate categories, "Family classic" and "Make again": those read as tags.
+    r.tags = tidyTags([o.classic && 'Family classic', o.again && 'Make again', ...strings(o.cats), ...strings(o.tags)].filter(Boolean));
     r.cooked = Array.isArray(o.cooked) ? o.cooked.filter(c => c && typeof c.id === 'string' && typeof c.date === 'string').map(c => ({ id: c.id, date: c.date, note: String(c.note || '') })) : [];
     r.rating = Math.max(0, Math.min(5, Math.round(+o.rating || 0)));
-    r.again = !!o.again; r.classic = !!o.classic;
-    for (const k of ['dudAt', 'removedAt', 'added', 'updated']) r[k] = +o[k] || 0;
+    for (const k of ['removedAt', 'added', 'updated']) r[k] = +o[k] || 0;
     return r;
   }
+  const tidyTag = t => String(t).replace(/["#,]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  // "dessert" and "Dessert" are one tag; the first spelling wins.
+  function tidyTags(a) { const m = new Map(); for (const t of a.map(tidyTag)) if (t && !m.has(fold(t))) m.set(fold(t), t); return [...m.values()]; }
+  // The spelling already in use, if this tag exists.
+  const sameTag = (t, known) => { t = tidyTag(t); return known.find(k => fold(k) === fold(t)) || t; };
   function newId(title) {
     const slug = String(title || 'recipe').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'recipe';
     return slug + '-' + Math.random().toString(36).slice(2, 8).padEnd(6, '0');
@@ -31,17 +40,19 @@
   const goodId = id => /^[a-z0-9-]{3,60}$/.test(id);
   const goodPhoto = n => /^[a-z0-9-]+\.jpg$/.test(n);
 
-  // A change is { id, at, set: {field: value}, push: {cooked|photos: item}, pull: {cooked: id | photos: name} }.
+  // A change is { id, at, set: {field: value}, push: {cooked|photos|tags: item}, pull: {cooked: id | photos: name | tags: name} }.
   // Changes are applied on top of the newest copy, so edits to different fields on two devices both survive.
   function apply(rec, ch) {
-    const r = clean(Object.assign({}, rec, ch.set || {}, { id: ch.id }));
+    const r = clean(Object.assign({}, rec ? clean(rec) : {}, ch.set || {}, { id: ch.id }));   // clean first, so old categories can't come back over new tags
     for (const [k, v] of Object.entries(ch.push || {})) {
       if (k === 'cooked' && !r.cooked.some(c => c.id === v.id)) r.cooked.push(v);
       if (k === 'photos' && !r.photos.includes(v)) r.photos.push(v);
+      if (k === 'tags') r.tags = tidyTags([...r.tags, v]);
     }
     for (const [k, v] of Object.entries(ch.pull || {})) {
       if (k === 'cooked') r.cooked = r.cooked.filter(c => c.id !== v);
       if (k === 'photos') r.photos = r.photos.filter(n => n !== v);
+      if (k === 'tags') r.tags = r.tags.filter(t => fold(t) !== fold(v));
     }
     r.cooked.sort((a, b) => b.date.localeCompare(a.date));
     if (!r.added) r.added = ch.at;
@@ -49,13 +60,9 @@
     return r;
   }
 
-  // 'in' = in the box, 'dud' = waiting to leave, 'gone' = left the box (still restorable). Family classics never leave by being a dud.
-  function status(r, now) {
-    if (r.removedAt) return 'gone';
-    if (r.dudAt && !r.classic) return now - r.dudAt >= DUD_DAYS * DAY ? 'gone' : 'dud';
-    return 'in';
-  }
-  const dudDaysLeft = (r, now) => Math.max(1, Math.ceil((r.dudAt + DUD_DAYS * DAY - now) / DAY));
+  // 'in' = in the box, 'deleted' = in Recently deleted, 'expired' = its time there is up and the Mac app clears it out.
+  const status = (r, now) => !r.removedAt ? 'in' : now - r.removedAt < KEEP_DAYS * DAY ? 'deleted' : 'expired';
+  const daysLeft = (r, now) => Math.max(1, Math.ceil((r.removedAt + KEEP_DAYS * DAY - now) / DAY));
   const lastCooked = r => r.cooked.reduce((m, c) => c.date > m ? c.date : m, '');
 
   const fold = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’‘]/g, "'");
@@ -68,7 +75,7 @@
     for (const r of list) {
       if (!tags.every(t => r.tags.some(x => fold(x) === t))) continue;
       const title = fold(r.title);
-      const all = fold([r.title, r.source, r.cats.join(' '), r.tags.join(' '), r.ingredients, r.steps, r.notes].join('\n'));
+      const all = fold([r.title, r.source, r.tags.join(' '), r.ingredients, r.steps, r.notes].join('\n'));
       if (!words.every(w => all.includes(w))) continue;
       out.push([words.every(w => title.includes(w)) ? 0 : words.some(w => fold(r.ingredients).includes(w)) ? 1 : 2, r]);
     }
@@ -109,6 +116,6 @@
     return out;
   }
 
-  const api = { CATEGORIES, DUD_DAYS, DAY, blank, clean, newId, goodId, goodPhoto, apply, status, dudDaysLeft, lastCooked, search, SORTS, parse };
+  const api = { PINNED, STARTERS, KEEP_DAYS, DAY, blank, clean, newId, goodId, goodPhoto, apply, status, daysLeft, tidyTag, sameTag, fold, lastCooked, search, SORTS, parse };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Model = api;
 })(typeof self !== 'undefined' ? self : this);

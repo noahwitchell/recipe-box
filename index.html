@@ -7,18 +7,18 @@
 <title>Recipe Box</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Recipes">
-<meta name="theme-color" content="#dfe6e2" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#18211e" media="(prefers-color-scheme: dark)"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffe6b3"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
-  <nav id="side" aria-label="Categories"></nav>
+  <nav id="side" aria-label="Tags"></nav>
   <section id="browse">
     <header>
       <div class="bar"><h1 id="where">All recipes</h1><button id="add" class="main">Add recipe</button></div>
       <div class="bar"><input id="q" type="search" placeholder="Search" autocomplete="off" aria-label="Search recipes">
         <select id="sort" aria-label="Sort by"><option value="name">A to Z</option><option value="rating">Best rated</option><option value="added">Newest</option><option value="longest">Not made lately</option></select></div>
-      <div id="chips" role="group" aria-label="Categories"></div>
+      <div id="chips" role="group" aria-label="Tags"></div>
     </header>
     <div id="list"></div>
     <footer id="sync" hidden></footer>
@@ -26,6 +26,7 @@
   <main id="card" tabindex="-1"></main>
 </div>
 <dialog id="form"></dialog>
+<dialog id="tagger"></dialog>
 <dialog id="look"></dialog>
 <div id="toast" role="status" hidden></div>
 <script src="model.js"></script>

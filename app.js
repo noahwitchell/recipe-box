@@ -3,49 +3,53 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const M = Model;
-let all = new Map(), problems = [], view = 'all', open = null, crossed = new Set(), toastTimer, wake = null;
+let all = new Map(), problems = [], view = 'all', picked = [], open = null, crossed = new Set(), toastTimer, wake = null;
 const urls = new Map();                                        // photo name -> object URL
 
-const VIEWS = {
-  all: ['All recipes', r => true], again: ['Make again', r => r.again], classic: ['Family classics', r => r.classic], untried: ['Not rated yet', r => !r.rating && !r.again && !r.classic],
-};
-const stat = r => M.status(r, Date.now());
-const catList = () => [...M.CATEGORIES, ...[...new Set([...all.values()].flatMap(r => r.cats))].filter(c => !M.CATEGORIES.includes(c)).sort()];
-function inView(v) {
-  const rs = [...all.values()];
-  if (v === 'duds') return rs.filter(r => stat(r) === 'dud');
-  if (v === 'gone') return rs.filter(r => stat(r) === 'gone');
-  const live = rs.filter(r => stat(r) === 'in');
-  return v.startsWith('cat:') ? live.filter(r => r.cats.includes(v.slice(4))) : live.filter(VIEWS[v][1]);
+// view is 'all' or 'deleted'; picked = the tags a recipe must have to be listed.
+const stat = r => M.status(r, Date.now()), has = (r, t) => r.tags.includes(t);
+const live = () => [...all.values()].filter(r => stat(r) === 'in'), deleted = () => [...all.values()].filter(r => stat(r) === 'deleted');
+const alpha = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
+const usedTags = () => [...new Set(live().flatMap(r => r.tags))];
+const navTags = () => [...M.PINNED, ...[...new Set([...usedTags(), ...picked])].filter(t => !M.PINNED.includes(t)).sort(alpha)];
+const allTags = () => [...new Set([...M.PINNED, ...[...new Set([...M.STARTERS, ...usedTags()])].filter(t => !M.PINNED.includes(t)).sort(alpha)])];
+const inView = () => view === 'deleted' ? deleted() : live().filter(r => picked.every(t => has(r, t)));
+const viewName = () => view === 'deleted' ? 'Recently deleted' : picked.length ? picked.join(' + ') : 'All recipes';
+// Tap a tag to narrow the list, tap it again to widen it. If nothing has both, the new tag takes over.
+function pickTag(t) {
+  view = 'all';
+  if (picked.includes(t)) picked = picked.filter(x => x !== t);
+  else picked = live().some(r => [...picked, t].every(x => has(r, x))) ? [...picked, t] : [t];
 }
-const viewName = v => v === 'duds' ? 'Duds' : v === 'gone' ? 'Removed' : v.startsWith('cat:') ? v.slice(4) : VIEWS[v][0];
 
 function drawNav() {
-  const b = v => `<button data-view="${esc(v)}" aria-pressed="${view === v}">${esc(viewName(v))}<span>${inView(v).length}</span></button>`;
-  const used = catList().filter(c => M.CATEGORIES.includes(c) || inView('cat:' + c).length).map(c => 'cat:' + c);
-  $('#side').innerHTML = ['all', 'again', 'classic', 'untried'].map(b).join('') + '<h2>Categories</h2>' + used.map(b).join('') + '<h2>On the way out</h2>' + ['duds', 'gone'].map(b).join('');
-  const order = ['all', 'again', 'classic', ...used, 'untried', 'duds', 'gone'], x = $('#chips').scrollLeft;
-  $('#chips').innerHTML = order.map(v => `<button data-view="${esc(v)}" aria-pressed="${view === v}">${esc(v === 'all' ? 'All' : viewName(v))}</button>`).join('');
+  const now = view === 'deleted' ? live() : inView(), count = t => now.filter(r => has(r, t)).length, tags = navTags();
+  const b = (attr, name, on, n) => `<button ${attr} aria-pressed="${on}" class="${n ? '' : 'none'}"><b>${esc(name)}</b><span>${n}</span></button>`;
+  const allOn = view === 'all' && !picked.length;
+  $('#side').innerHTML = b('data-view="all"', 'All recipes', allOn, live().length) + '<h2>Tags</h2>' + tags.map(t => b(`data-pick="${esc(t)}"`, t, picked.includes(t), count(t))).join('') + '<hr>' + b('data-view="deleted"', 'Recently deleted', view === 'deleted', deleted().length);
+  const c = (attr, name, on) => `<button ${attr} aria-pressed="${on}">${esc(name)}</button>`, x = $('#chips').scrollLeft, total = t => live().filter(r => has(r, t)).length;
+  const byUse = [...M.PINNED, ...tags.filter(t => !M.PINNED.includes(t)).sort((p, q) => total(q) - total(p))];
+  $('#chips').innerHTML = c('data-view="all"', 'All', allOn) + byUse.map(t => c(`data-pick="${esc(t)}"`, t, picked.includes(t))).join('') + c('data-view="deleted"', 'Recently deleted', view === 'deleted');
   $('#chips').scrollLeft = x;
 }
 function drawList() {
   const q = $('#q').value, sort = $('#sort').value;
-  let rs = inView(view).sort(M.SORTS[sort]);
+  let rs = inView().sort(M.SORTS[sort]);
   rs = M.search(rs, q);
-  $('#where').textContent = viewName(view);
+  $('#where').textContent = viewName();
   const row = r => {
-    const s = stat(r), last = M.lastCooked(r);
-    const marks = [r.classic && '<span class="tagm classic">Classic</span>', r.again && '<span class="tagm again">Again</span>', r.rating && `<span class="stars" aria-label="${r.rating} stars">${'★'.repeat(r.rating)}</span>`].filter(Boolean).join('');
-    const sub = s === 'dud' ? `Leaves the box in ${days(M.dudDaysLeft(r, Date.now()))}` : [r.cats.join(', '), last && 'made ' + niceDate(last)].filter(Boolean).join(' · ');
+    const last = M.lastCooked(r);
+    const marks = r.rating ? `<span class="stars" aria-label="${r.rating} stars">${'★'.repeat(r.rating)}</span>` : '';
+    const sub = view === 'deleted' ? `Gone for good in ${days(M.daysLeft(r, Date.now()))}` : [r.tags.join(', '), last && 'made ' + niceDate(last)].filter(Boolean).join(' · ');
     return `<button class="row" data-open="${esc(r.id)}" aria-current="${open === r.id}"><b>${esc(r.title)}</b><span class="marks">${marks}</span><small>${esc(sub)}</small></button>`;
   };
   let empty = '';
   if (!rs.length) {
-    const other = q.trim() && view !== 'all' ? M.search(inView('all'), q).length : 0;
-    empty = q.trim() ? `<div class="empty">Nothing in ${esc(viewName(view))} matches “${esc(q.trim())}”.${other ? `<br><button data-view="all">Search all recipes (${other})</button>` : ''}</div>`
-      : `<div class="empty">${({ all: 'The box is empty. Add your first recipe.', again: 'Tap “Make again” on a recipe you loved and it shows up here.', classic: 'Mark a recipe as a family classic and it stays in the box for good.', untried: 'Everything has been rated.', duds: `No duds. Anything you mark as a dud waits here for ${M.DUD_DAYS} days, then leaves the box.`, gone: 'Nothing has been removed.' })[view] || 'No recipes in this category yet.'}</div>`;
+    const other = q.trim() && (view !== 'all' || picked.length) ? M.search(live(), q).length : 0;
+    empty = q.trim() ? `<div class="empty">Nothing in ${esc(viewName())} matches “${esc(q.trim())}”.${other ? `<br><button data-view="all">Search all recipes (${other})</button>` : ''}</div>`
+      : `<div class="empty">${view === 'deleted' ? `Nothing here. Recipes you delete wait here for ${M.KEEP_DAYS} days in case you change your mind.` : picked.length ? `No recipes are tagged ${esc(viewName())} yet. Open one and tap Edit tags.` : 'The box is empty. Add your first recipe.'}</div>`;
   }
-  $('#list').innerHTML = rs.map(row).join('') + empty + (problems.length && view === 'all' ? `<p class="empty">Couldn’t read ${problems.length === 1 ? 'one file' : problems.length + ' files'}: ${esc(problems.slice(0, 3).join(', '))}. It may still be syncing.</p>` : '');
+  $('#list').innerHTML = rs.map(row).join('') + empty + (problems.length && view === 'all' && !picked.length ? `<p class="empty">Couldn’t read ${problems.length === 1 ? 'one file' : problems.length + ' files'}: ${esc(problems.slice(0, 3).join(', '))}. It may still be syncing.</p>` : '');
 }
 const days = n => n + (n === 1 ? ' day' : ' days');
 const niceDate = d => { const x = new Date(d + 'T12:00'); return isNaN(x) ? d : x.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); };
@@ -63,19 +67,14 @@ function drawCard(keep) {
   if (r.servings && !/^[\d\s–-]+$/.test(r.servings)) meta[0] = 'Makes ' + r.servings;
   const link = safeUrl(r.url);
   el.innerHTML = `
-  <div class="tools"><button id="back" data-act="back">‹ Recipes</button><span class="sp"></span><button data-act="edit">Edit</button>${s === 'in' ? '<button data-act="remove" class="danger">Remove</button>' : ''}</div>
+  <div class="tools"><button id="back" data-act="back">‹ Recipes</button><span class="sp"></span><button data-act="edit">Edit</button>${s === 'in' ? '<button data-act="remove" class="danger">Delete</button>' : ''}</div>
   <article class="paper">
     <h1>${esc(r.title)}</h1>
-    <p class="meta">${[r.cats.join(', '), ...meta, r.source && 'From ' + r.source].filter(Boolean).map(esc).join(' · ')}${link ? ` · <a href="${esc(link)}" target="_blank" rel="noopener">Web page</a>` : ''}</p>
+    <p class="meta">${[...meta, r.source && 'From ' + r.source].filter(Boolean).map(esc).join(' · ')}${link ? ` · <a href="${esc(link)}" target="_blank" rel="noopener">Web page</a>` : ''}</p>
     <hr>
-    <div class="verdict">
-      <div class="rate" role="group" aria-label="Rating">${[1, 2, 3, 4, 5].map(n => `<button data-rate="${n}" class="${n <= r.rating ? 'on' : ''}" aria-label="${n} ${n === 1 ? 'star' : 'stars'}" aria-pressed="${n === r.rating}">★</button>`).join('')}</div>
-      <button class="again" data-act="again" aria-pressed="${r.again}">Make again</button>
-      <button class="classic" data-act="classic" aria-pressed="${r.classic}">Family classic</button>
-      <button class="dud" data-act="dud" aria-pressed="${!!r.dudAt}">Dud</button>
-    </div>
-    ${s === 'dud' ? `<div class="notice"><p>Marked as a dud. It leaves the box in ${days(M.dudDaysLeft(r, Date.now()))}.</p><button data-act="dud">Keep it</button><button data-act="remove" class="danger">Remove now</button></div>` : ''}
-    ${s === 'gone' ? `<div class="notice"><p>This recipe has left the box.</p><button data-act="restore">Put it back</button><button data-act="destroy" class="danger">Delete for good</button></div>` : ''}
+    <div class="rate" role="group" aria-label="Rating">${[1, 2, 3, 4, 5].map(n => `<button data-rate="${n}" class="${n <= r.rating ? 'on' : ''}" aria-label="${n} ${n === 1 ? 'star' : 'stars'}" aria-pressed="${n === r.rating}">★</button>`).join('')}</div>
+    <div class="tags">${r.tags.map(t => `<button class="tag" data-only="${esc(t)}" title="Show everything tagged ${esc(t)}">${esc(t)}</button>`).join('')}<button data-act="tags">${r.tags.length ? 'Edit tags' : 'Add tags'}</button></div>
+    ${s !== 'in' ? `<div class="notice"><p>Deleted. It’s gone for good in ${days(M.daysLeft(r, Date.now()))}.</p><button data-act="restore" class="main">Put it back</button><button data-act="destroy" class="danger">Erase now</button></div>` : ''}
     ${ing || st.length ? `<div class="cols ${ing && st.length ? '' : 'one'}">
       ${ing ? `<section><h2>Ingredients</h2><ul class="ing">${ing}</ul></section>` : ''}
       ${st.length ? `<section><h2>Directions</h2><ol class="steps ${st.filter(l => !head(l)).length < 2 ? 'single' : ''}">${st.map(l => `<li${head(l) ? ' class="h"' : ''}>${esc(l)}</li>`).join('')}</ol></section>` : ''}</div>` : ''}
@@ -84,7 +83,6 @@ function drawCard(keep) {
     <section class="sec"><h2>When we made it</h2>
       <form class="cook" id="cookform"><input type="date" name="date" value="${today()}" max="${today()}" required aria-label="Date"><input name="note" placeholder="How was it? Any changes?" autocomplete="off" aria-label="Note"><button>We made this</button></form>
       <ul class="log">${r.cooked.map(c => `<li><time>${esc(niceDate(c.date))}</time><span>${esc(c.note)}</span><button class="quiet" data-uncook="${esc(c.id)}" aria-label="Remove this entry">Remove</button></li>`).join('')}</ul></section>
-    ${r.tags.length ? `<div class="tags">${r.tags.map(t => `<button data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}</div>` : ''}
   </article>`;
   if (draft) { $('#cookform').date.value = draft[0]; $('#cookform').note.value = draft[1]; }
   el.scrollTop = keep ? y : 0;
@@ -109,21 +107,16 @@ function toast(msg, undo) {
   if (undo) t.querySelector('button').onclick = () => { t.hidden = true; undo(); };
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 8000 : 5000);
 }
+const leave = () => { if (history.state && history.state.card) history.back(); close(); };
 const ACTS = {
-  back() { history.state && history.state.card ? history.back() : close(); },
+  back: () => leave(),
   edit: r => openForm(r),
-  again: r => change({ id: r.id, set: { again: !r.again, dudAt: 0 } }),
-  classic: r => change({ id: r.id, set: { classic: !r.classic, dudAt: 0 } }),
-  dud(r) {
-    if (r.dudAt) return change({ id: r.id, set: { dudAt: 0 } }, 'Back in the box');
-    if (r.classic) return toast('That’s a family classic. Turn that off first.');
-    change({ id: r.id, set: { dudAt: Date.now(), again: false } }, `Dud. It leaves the box in ${M.DUD_DAYS} days`, { dudAt: 0, again: r.again });
-  },
-  remove: r => change({ id: r.id, set: { removedAt: Date.now() } }, 'Moved to Removed', { removedAt: 0 }),
-  restore: r => change({ id: r.id, set: { removedAt: 0, dudAt: 0 } }, 'Back in the box'),
+  tags: r => openTags(r.id),
+  remove(r) { leave(); change({ id: r.id, set: { removedAt: Date.now() } }, 'Moved to Recently deleted', { removedAt: 0 }); },
+  restore: r => change({ id: r.id, set: { removedAt: 0 } }, 'Back in the box'),
   async destroy(r) {
-    if (!confirm(`Delete “${r.title}” for good? Its photos go too.`)) return;
-    try { await store.destroy(r.id); all.delete(r.id); close(); draw(); toast('Deleted'); } catch (e) { toast('Not deleted. ' + e.message); }
+    if (!confirm(`Erase “${r.title}” now? This can’t be undone.`)) return;
+    try { await store.destroy(r.id); all.delete(r.id); leave(); draw(); toast('Erased'); } catch (e) { toast('Not erased. ' + e.message); }
   },
   photo: r => pickPhoto(r.id),
 };
@@ -146,36 +139,58 @@ async function shrink(file) {
   return new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(new Error('Couldn’t save that picture.')), 'image/jpeg', .86));
 }
 
+// ---- tags ----
+const tagBoxes = on => [...new Set([...allTags(), ...on])].map(t => tagBox(t, on.includes(t))).join('');
+const tagBox = (t, on) => `<label><input type="checkbox" name="tag" value="${esc(t)}" ${on ? 'checked' : ''}><span>${esc(t)}</span></label>`;
+const newTag = `<div class="bar newtag"><input name="newtag" placeholder="New tag" maxlength="40" autocomplete="off" aria-label="New tag"><button type="button" data-addtag>Add tag</button></div>`;
+// Turns what's typed into a ticked tag, reusing the existing spelling. Commas make several. Returns the tags it ticked.
+function addTyped(root) {
+  const i = root.querySelector('[name=newtag]'), boxes = () => [...root.querySelectorAll('[name=tag]')], out = [];
+  for (const raw of i.value.split(',')) {
+    const t = M.sameTag(raw, boxes().map(b => b.value)); if (!t) continue;
+    let b = boxes().find(x => x.value === t);
+    if (!b) { root.querySelector('.pick').insertAdjacentHTML('beforeend', tagBox(t)); b = boxes().pop(); }
+    if (!b.checked) { b.checked = true; out.push(t); }
+  }
+  i.value = ''; return out;
+}
+function openTags(id) {
+  const d = $('#tagger'), r = all.get(id), add = t => change({ id, push: { tags: t } });
+  d.innerHTML = `<div class="top"><h2>Tags for ${esc(r.title)}</h2><button class="main" data-done>Done</button></div><div class="body"><div class="pick">${tagBoxes(r.tags)}</div>${newTag}</div>`;
+  const typed = () => addTyped(d).forEach(add);
+  d.onchange = e => { if (e.target.name === 'tag') e.target.checked ? add(e.target.value) : change({ id, pull: { tags: e.target.value } }); };
+  d.onclick = e => { if (e.target.closest('[data-addtag]')) typed(); if (e.target.closest('[data-done]')) { typed(); d.close(); } };
+  d.onkeydown = e => { if (e.key === 'Enter' && e.target.name === 'newtag') { e.preventDefault(); typed(); } };
+  d.showModal();
+}
+
 // ---- the form ----
 function openForm(r) {
-  const f = $('#form'), isNew = !r, v = r || Object.assign(M.blank(), { cats: view.startsWith('cat:') ? [view.slice(4)] : [] });
+  const f = $('#form'), isNew = !r, v = r || Object.assign(M.blank(), { tags: view === 'all' ? [...picked] : [] });
   const inp = (k, label, ph = '', type = 'text') => `<label class="f">${label}<input name="${k}" type="${type}" value="${esc(v[k])}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
   f.innerHTML = `<form novalidate><div class="top"><h2>${isNew ? 'Add recipe' : 'Edit recipe'}</h2><button type="button" data-f="cancel">Cancel</button><button class="main">Save</button></div><div class="body">
     ${isNew ? `<div class="starter"><button type="button" data-f="paste">Paste a whole recipe</button>${store.canFetch ? '<button type="button" data-f="link">Get it from a web page</button>' : ''}</div><div id="start"></div>` : ''}
     <p class="err" role="alert" hidden></p>
     ${inp('title', 'Name')}
-    <fieldset class="pick"><legend>Categories</legend>${catList().map(c => `<label><input type="checkbox" name="cat" value="${esc(c)}" ${v.cats.includes(c) ? 'checked' : ''}><span>${esc(c)}</span></label>`).join('')}</fieldset>
-    <label class="f">New category <input name="newcat" placeholder="Only if none of these fit" autocomplete="off"></label>
+    <fieldset><legend>Tags</legend><div class="pick">${tagBoxes(v.tags)}</div>${newTag}</fieldset>
     <label class="f"><span>Ingredients <small>One per line. End a line with a colon to make it a heading.</small></span><textarea name="ingredients" rows="9">${esc(v.ingredients)}</textarea></label>
     <label class="f"><span>Directions <small>One step per line.</small></span><textarea name="steps" rows="9">${esc(v.steps)}</textarea></label>
     <div class="two">${inp('servings', 'Servings', '4')}${inp('time', 'Time', '45 min')}</div>
     <div class="two">${inp('source', 'Who or where it’s from', 'Grandma, a cookbook, a website')}${inp('url', 'Web address', 'https://', 'url')}</div>
     <label class="f">Notes<textarea name="notes" rows="4">${esc(v.notes)}</textarea></label>
-    <label class="f"><span>Tags <small>Separate with commas.</small></span><input name="tags" value="${esc(v.tags.join(', '))}" placeholder="slow cooker, gluten free, holiday" autocomplete="off" autocapitalize="none"></label>
   </div></form>`;
   const form = f.querySelector('form'), err = t => { const e = f.querySelector('.err'); e.textContent = t; e.hidden = !t; if (t) e.scrollIntoView({ block: 'center' }); };
   const read = () => {
     const d = {}; for (const k of ['title', 'ingredients', 'steps', 'servings', 'time', 'source', 'url', 'notes']) d[k] = form[k].value.trim();
-    d.cats = [...form.querySelectorAll('[name=cat]:checked')].map(x => x.value); const nc = form.newcat.value.trim();
-    if (nc) { const same = catList().find(c => c.toLowerCase() === nc.toLowerCase()) || nc; if (!d.cats.includes(same)) d.cats.push(same); }
-    d.tags = [...new Set(form.tags.value.split(',').map(t => t.trim().replace(/^#/, '')).filter(Boolean))];
+    d.tags = [...form.querySelectorAll('[name=tag]:checked')].map(x => x.value);
     return d;
   };
   const start = JSON.stringify(read());
-  const cancel = () => { if (JSON.stringify(read()) === start || confirm('Close without saving?')) f.close(); };
+  const cancel = () => { if (JSON.stringify(read()) === start && !form.newtag.value.trim() || confirm('Close without saving?')) f.close(); };
   f.oncancel = e => { e.preventDefault(); cancel(); };
   const fill = g => { for (const k of ['title', 'ingredients', 'steps', 'servings', 'time', 'source', 'url', 'notes']) if (g[k]) form[k].value = g[k]; f.querySelector('#start').innerHTML = ''; err(''); form.title.scrollIntoView({ block: 'center' }); };
   f.onclick = async e => {
+    if (e.target.closest('[data-addtag]')) addTyped(f);
     const a = e.target.closest('[data-f]'); if (!a) return; const s = f.querySelector('#start');
     if (a.dataset.f === 'cancel') cancel();
     if (a.dataset.f === 'paste') { s.innerHTML = '<label class="f"><span>Paste it here <small>It gets sorted into the boxes below, where you can fix anything.</small></span><textarea id="ptext" rows="8"></textarea></label><button type="button" class="main" data-f="sort" style="margin-top:8px">Sort it</button>'; $('#ptext').focus(); }
@@ -183,9 +198,9 @@ function openForm(r) {
     if (a.dataset.f === 'link') { s.innerHTML = '<label class="f">Web address<input id="plink" type="url" placeholder="https://"></label><button type="button" class="main" data-f="get" style="margin-top:8px">Get recipe</button>'; $('#plink').focus(); }
     if (a.dataset.f === 'get') { a.disabled = true; a.textContent = 'Getting it…'; err(''); try { fill(await store.fromLink($('#plink').value.trim())); } catch (x) { err(x.message); a.disabled = false; a.textContent = 'Get recipe'; } }
   };
-  form.onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); if (e.target.id === 'plink') f.querySelector('[data-f=get]').click(); } };
+  form.onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); if (e.target.id === 'plink') f.querySelector('[data-f=get]').click(); if (e.target.name === 'newtag') addTyped(f); } };
   form.onsubmit = async e => {
-    e.preventDefault(); const d = read();
+    e.preventDefault(); addTyped(f); const d = read();
     if (!d.title) return err('Give the recipe a name.');
     if (d.url && !safeUrl(d.url)) { d.url = 'https://' + d.url; }
     const was = JSON.parse(start), set = isNew ? d : Object.fromEntries(Object.entries(d).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(was[k])));
@@ -212,12 +227,13 @@ document.addEventListener('visibilitychange', awake);
 
 document.addEventListener('click', e => {
   const t = e.target.closest('button, input[data-cross]'); if (!t || t.closest('dialog')) return; const d = t.dataset, r = all.get(open);
-  if (d.view) { view = d.view; if (t.closest('.empty') === null) $('#q').value = ''; drawNav(); drawList(); $('#list').scrollTop = 0; }
+  if (d.view) { view = d.view; picked = []; if (t.closest('.empty') === null) $('#q').value = ''; drawNav(); drawList(); $('#list').scrollTop = 0; }
+  else if (d.pick) { pickTag(d.pick); drawNav(); drawList(); $('#list').scrollTop = 0; }
   else if (d.open) openCard(d.open);
   else if (d.cross) { const n = +d.cross; crossed.has(n) ? crossed.delete(n) : crossed.add(n); }
   else if (d.rate) change({ id: r.id, set: { rating: r.rating === +d.rate ? 0 : +d.rate } });
   else if (d.uncook) change({ id: r.id, pull: { cooked: d.uncook } });
-  else if (d.tag) { view = 'all'; $('#q').value = `#"${d.tag}"`; if ($('#card').classList.contains('open') && matchMedia('(max-width: 760px)').matches) ACTS.back(); drawNav(); drawList(); }
+  else if (d.only) { view = 'all'; picked = [d.only]; $('#q').value = ''; if (matchMedia('(max-width: 760px)').matches) leave(); drawNav(); drawList(); $('#list').scrollTop = 0; }
   else if (d.photo) look(d.photo);
   else if (d.act && ACTS[d.act]) ACTS[d.act](r);
 });
