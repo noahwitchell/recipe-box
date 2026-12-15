@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const M = Model;
-let all = new Map(), problems = [], view = 'all', picked = [], open = null, crossed = new Set(), toastTimer, wake = null;
+let all = new Map(), plan = M.clean({ id: M.PLAN }), tab = 'recipes', backTo = '', problems = [], view = 'all', picked = [], open = null, crossed = new Set(), toastTimer, wake = null;
 const urls = new Map();                                        // photo name -> object URL
 
 // view is 'all' or 'deleted'; picked = the tags a recipe must have to be listed.
@@ -67,7 +67,7 @@ function drawCard(keep) {
   if (r.servings && !/^[\d\s–-]+$/.test(r.servings)) meta[0] = 'Makes ' + r.servings;
   const link = safeUrl(r.url);
   el.innerHTML = `
-  <div class="tools"><button id="back" data-act="back">‹ Recipes</button><span class="sp"></span><button data-act="edit">Edit</button>${s === 'in' ? '<button data-act="remove" class="danger">Delete</button>' : ''}</div>
+  <div class="tools"><button id="back" data-act="back">‹ Back</button><span class="sp"></span>${s === 'in' ? `<button data-act="plan" aria-pressed="${isPlanned(r.id)}">${isPlanned(r.id) ? 'On the plan' : 'Add to plan'}</button>` : ''}<button data-act="edit">Edit</button>${s === 'in' ? '<button data-act="remove" class="danger">Delete</button>' : ''}</div>
   <article class="paper">
     <h1>${esc(r.title)}</h1>
     <p class="meta">${[...meta, r.source && 'From ' + r.source].filter(Boolean).map(esc).join(' · ')}${link ? ` · <a href="${esc(link)}" target="_blank" rel="noopener">Web page</a>` : ''}</p>
@@ -92,7 +92,7 @@ async function photoUrl(n) {
   if (!urls.has(n)) { const b = await store.photo(n).catch(() => null); if (!b) return ''; urls.set(n, URL.createObjectURL(b)); }
   return urls.get(n);
 }
-function draw() { drawNav(); drawList(); drawCard(true); }
+function draw() { drawNav(); drawList(); drawCard(true); drawPlan(); }
 
 // ---- changes ----
 async function change(ch, say, undo) {
@@ -112,6 +112,7 @@ const ACTS = {
   back: () => leave(),
   edit: r => openForm(r),
   tags: r => openTags(r.id),
+  plan: r => toggleMeal(r, true),
   remove(r) { leave(); change({ id: r.id, set: { removedAt: Date.now() } }, 'Moved to Recently deleted', { removedAt: 0 }); },
   restore: r => change({ id: r.id, set: { removedAt: 0 } }, 'Back in the box'),
   async destroy(r) {
@@ -219,7 +220,7 @@ function openCard(id) {
   open = id; crossed = new Set(); if (phone && !(history.state && history.state.card)) history.pushState({ card: 1 }, '');
   drawList(); drawCard(); $('#card').focus({ preventScroll: true }); awake();
 }
-function close() { open = null; drawList(); drawCard(); if (wake) { wake.release().catch(() => { }); wake = null; } }
+function close() { if (backTo) { setTab(backTo); backTo = ''; } open = null; drawList(); drawCard(); if (wake) { wake.release().catch(() => { }); wake = null; } }
 window.addEventListener('popstate', () => { if (open) close(); });
 // Keep a phone's screen on while a recipe is open, so it doesn't go dark mid-recipe.
 async function awake() { if (store.kind !== 'mac' && open && document.visibilityState === 'visible' && navigator.wakeLock) try { wake = await navigator.wakeLock.request('screen'); } catch { } }
@@ -227,7 +228,8 @@ document.addEventListener('visibilitychange', awake);
 
 document.addEventListener('click', e => {
   const t = e.target.closest('button, input[data-cross]'); if (!t || t.closest('dialog')) return; const d = t.dataset, r = all.get(open);
-  if (d.view) { view = d.view; picked = []; if (t.closest('.empty') === null) $('#q').value = ''; drawNav(); drawList(); $('#list').scrollTop = 0; }
+  if (d.tab) { if (open && d.tab !== tab && matchMedia('(max-width: 760px)').matches) { backTo = ''; leave(); } setTab(d.tab); }
+  else if (d.view) { view = d.view; picked = []; if (t.closest('.empty') === null) $('#q').value = ''; drawNav(); drawList(); $('#list').scrollTop = 0; }
   else if (d.pick) { pickTag(d.pick); drawNav(); drawList(); $('#list').scrollTop = 0; }
   else if (d.open) openCard(d.open);
   else if (d.cross) { const n = +d.cross; crossed.has(n) ? crossed.delete(n) : crossed.add(n); }
@@ -251,11 +253,19 @@ document.addEventListener('submit', async e => {
 $('#q').addEventListener('input', () => { drawList(); $('#list').scrollTop = 0; });
 $('#sort').addEventListener('change', () => { try { localStorage.setItem('rb.sort', $('#sort').value); } catch { } drawList(); });
 $('#add').addEventListener('click', () => openForm());
-document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 'f') { e.preventDefault(); $('#q').focus(); $('#q').select(); } if ((e.metaKey || e.ctrlKey) && e.key === 'n' && !$('#form').open) { e.preventDefault(); openForm(); } });
+// Delete key = the Delete button on the open recipe. Never while typing, in a dialog, when held down, or on one that's already deleted.
+document.addEventListener('keydown', e => {
+  if (tab !== 'recipes') return;
+  if ((e.key !== 'Backspace' && e.key !== 'Delete') || e.repeat || e.altKey || e.ctrlKey || document.querySelector('dialog[open]')) return;
+  if (e.target.closest && e.target.closest('input:not([type=checkbox]), textarea, select')) return;
+  const r = all.get(open); if (!r || stat(r) !== 'in') return;
+  e.preventDefault(); ACTS.remove(r);
+});
+document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 'f') { e.preventDefault(); setTab('recipes'); $('#q').focus(); $('#q').select(); } if ((e.metaKey || e.ctrlKey) && e.key === 'n' && !document.querySelector('dialog[open]')) { e.preventDefault(); setTab('recipes'); openForm(); } });
 
-function load(s) { all = new Map(s.recipes.map(r => [r.id, r])); problems = s.problems || []; draw(); }
-(async () => {
+function load(s) { all = new Map(s.recipes.filter(r => r.id !== M.PLAN).map(r => [r.id, r])); if (!planBusy) plan = s.recipes.find(r => r.id === M.PLAN) || M.clean({ id: M.PLAN }); problems = s.problems || []; draw(); }
+document.addEventListener('DOMContentLoaded', async () => {
   try { $('#sort').value = localStorage.getItem('rb.sort') || 'name'; } catch { }
   if (!$('#sort').value) $('#sort').value = 'name';
   try { const s = await store.start(load); if (s) load(s); } catch (e) { $('#list').innerHTML = `<div class="empty">Couldn’t open the recipe folder. ${esc(e.message)}</div>`; }
-})();
+});

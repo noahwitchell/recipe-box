@@ -7,11 +7,13 @@
 <title>Recipe Box</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Recipes">
-<meta name="theme-color" content="#ffe6b3"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<meta name="theme-color" content="#14110f"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
+ <nav id="tabs" aria-label="Sections"><button data-tab="recipes">Recipes</button><button data-tab="plan">Meal plan</button><button data-tab="shop">Shopping list</button></nav>
+ <div id="box">
   <nav id="side" aria-label="Tags"></nav>
   <section id="browse">
     <header>
@@ -24,14 +26,24 @@
     <footer id="sync" hidden></footer>
   </section>
   <main id="card" tabindex="-1"></main>
+ </div>
+ <div id="plan">
+  <section id="meals"><div class="bar"><h1>Meals this week</h1><button id="addmeals" class="main">Add meals</button></div><div id="meallist"></div></section>
+  <section id="shop"><div class="bar"><h1>Shopping list</h1><button id="copylist">Copy list</button></div>
+    <form id="extraform" class="bar"><input name="text" placeholder="Add anything else, like milk" maxlength="120" autocomplete="off" aria-label="Something else to buy"><button>Add</button></form>
+    <div id="shoplist"></div></section>
+ </div>
 </div>
 <dialog id="form"></dialog>
 <dialog id="tagger"></dialog>
+<dialog id="picker"></dialog>
 <dialog id="look"></dialog>
 <div id="toast" role="status" hidden></div>
 <script src="model.js"></script>
+<script src="shopping.js"></script>
 <script src="config.js"></script>
 <script src="store-dropbox.js"></script>
 <script src="app.js"></script>
+<script src="plan.js"></script>
 </body>
 </html>

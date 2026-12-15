@@ -66,6 +66,7 @@ const store = {
   },
   save() { LS.set('files', this.files); LS.set('cursor', this.cursor); },
   push(item) { this.queue.push(item); try { LS.set('queue', this.queue); } catch { this.queue.pop(); throw new Error('This phone is out of space.'); } this.note(); this.sync(); },
+  async reload() { return this.view(); },
   async change(ch) { this.push({ do: 'change', ch }); return this.view().recipes.find(r => r.id === ch.id); },
   async destroy(id) { const r = this.view().recipes.find(x => x.id === id); this.push({ do: 'destroy', id, photos: r ? r.photos : [] }); },
   async addPhoto(name, blob) { const c = await caches.open('rb-photos'); await c.put('/_photo/' + name, new Response(blob)); this.push({ do: 'photo', name }); },
