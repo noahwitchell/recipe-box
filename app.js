@@ -34,7 +34,8 @@ function drawNav() {
 }
 function drawList() {
   const q = $('#q').value, sort = $('#sort').value;
-  let rs = inView().sort(M.SORTS[sort]);
+  let rs = inView().sort(view === 'deleted' ? (a, b) => b.removedAt - a.removedAt : M.SORTS[sort]);   // deleted: latest first
+  $('#sort').hidden = view === 'deleted';
   rs = M.search(rs, q);
   $('#where').textContent = viewName();
   const row = r => {
@@ -61,7 +62,7 @@ function drawCard(keep) {
   el.classList.toggle('open', !!r);
   if (!r) { open = null; el.innerHTML = '<div class="empty" style="margin-top:30vh">Pick a recipe to open its card.</div>'; return; }
   const draft = keep && $('#cookform') ? [$('#cookform').date.value, $('#cookform').note.value] : null;
-  const s = stat(r), lines = t => t.split('\n').map(l => l.trim()).filter(Boolean), head = l => l.length < 60 && /:$/.test(l);
+  const s = stat(r), lines = t => t.split('\n').map(l => l.trim()).filter(Boolean), head = Shopping.isHead;
   const ing = lines(r.ingredients).map((l, i) => head(l) ? `<li class="h">${esc(l.slice(0, -1))}</li>` : `<li><label><input type="checkbox" data-cross="${i}" ${crossed.has(i) ? 'checked' : ''}><span>${esc(l)}</span></label></li>`).join('');
   const st = lines(r.steps), feeds = Servings.feeds(r), meta = [feeds && !feeds.guess && Servings.words(feeds), r.time, r.source && 'From ' + r.source].filter(Boolean).map(esc);
   if (feeds && feeds.guess) meta.unshift(`${esc(Servings.words(feeds))} <button class="guess" data-act="servings" title="This is worked out from the ingredients. Click to put in the real number.">(our guess)</button>`);
@@ -176,22 +177,23 @@ function openForm(r) {
     <p class="err" role="alert" hidden></p>
     ${inp('title', 'Name')}
     <fieldset><legend>Tags</legend><div class="pick">${tagBoxes(v.tags)}</div>${newTag}</fieldset>
-    <label class="f"><span>Ingredients <small>One per line. End a line with a colon to make it a heading.</small></span><textarea name="ingredients" rows="9">${esc(v.ingredients)}</textarea></label>
+    <fieldset><legend>Ingredients</legend><div id="ings"></div></fieldset>
     <label class="f"><span>Directions <small>One step per line.</small></span><textarea name="steps" rows="9">${esc(v.steps)}</textarea></label>
     <div class="two">${inp('servings', 'Servings', hint && hint.guess ? Servings.words(hint).replace(/^\w+ /, '') + ' (our guess)' : hint && !v.servings ? Servings.words(hint).replace(/^\w+ /, '') : '4')}${inp('time', 'Time', '45 min')}</div>
     <div class="two">${inp('source', 'Who or where it’s from', 'Grandma, a cookbook, a website')}${inp('url', 'Web address', 'https://', 'url')}</div>
     <label class="f">Notes<textarea name="notes" rows="4">${esc(v.notes)}</textarea></label>
   </div></form>`;
   const form = f.querySelector('form'), err = t => { const e = f.querySelector('.err'); e.textContent = t; e.hidden = !t; if (t) e.scrollIntoView({ block: 'center' }); };
+  const ings = ingredientRows(f.querySelector('#ings')), box = k => k === 'ingredients' ? ings : form[k]; ings.value = v.ingredients;
   const read = () => {
-    const d = {}; for (const k of ['title', 'ingredients', 'steps', 'servings', 'time', 'source', 'url', 'notes']) d[k] = form[k].value.trim();
+    const d = {}; for (const k of ['title', 'ingredients', 'steps', 'servings', 'time', 'source', 'url', 'notes']) d[k] = box(k).value.trim();
     d.tags = [...form.querySelectorAll('[name=tag]:checked')].map(x => x.value);
     return d;
   };
   const start = JSON.stringify(read());
   const cancel = () => { if (JSON.stringify(read()) === start && !form.newtag.value.trim() || confirm('Close without saving?')) f.close(); };
   f.oncancel = e => { e.preventDefault(); cancel(); };
-  const fill = g => { for (const k of ['title', 'ingredients', 'steps', 'servings', 'time', 'source', 'url', 'notes']) if (g[k]) form[k].value = g[k]; f.querySelector('#start').innerHTML = ''; err(''); form.title.scrollIntoView({ block: 'center' }); };
+  const fill = g => { for (const k of ['title', 'ingredients', 'steps', 'servings', 'time', 'source', 'url', 'notes']) if (g[k]) box(k).value = g[k]; f.querySelector('#start').innerHTML = ''; err(''); form.title.scrollIntoView({ block: 'center' }); };
   f.onclick = async e => {
     if (e.target.closest('[data-addtag]')) addTyped(f);
     const a = e.target.closest('[data-f]'); if (!a) return; const s = f.querySelector('#start');
@@ -205,6 +207,7 @@ function openForm(r) {
   form.onsubmit = async e => {
     e.preventDefault(); addTyped(f); const d = read();
     if (!d.title) return err('Give the recipe a name.');
+    const part = ings.unfinished(); if (part) { err(`What’s the ingredient for “${part}”?`); ings.unfinished(); return; }
     if (d.url && !safeUrl(d.url)) { d.url = 'https://' + d.url; }
     const was = JSON.parse(start), set = isNew ? d : Object.fromEntries(Object.entries(d).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(was[k])));
     if (!Object.keys(set).length) return f.close();
@@ -213,7 +216,7 @@ function openForm(r) {
     if (!ok) return err('That didn’t save. Your text is still here; try again.');
     f.close(); if (isNew) openCard(id);
   };
-  f.showModal(); if (isNew) form.title.focus({ preventScroll: true });
+  f.showModal(); ings.fit(); if (isNew) form.title.focus({ preventScroll: true });
 }
 
 // ---- moving around ----

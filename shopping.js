@@ -11,12 +11,12 @@
     return +s;
   }
   // [unit shown for one, unit shown for more, how it's written]. T and t differ, so those two are checked first.
-  const UNITS = [['tbsp', 'tbsp', /^(?:T|[Tt]bsps?|TBSP|tbs|[Tt]ablespoons?)\b\.?/], ['tsp', 'tsp', /^(?:t|[Tt]sps?|[Tt]easpoons?)\b\.?/], ['cup', 'cups', /^(?:c|cups?)\b\.?/i], ['fl oz', 'fl oz', /^fl\.? ?oz\b\.?/i], ['oz', 'oz', /^(?:oz|ounces?)\b\.?/i],
-    ['lb', 'lb', /^(?:lbs?|pounds?)\b\.?/i], ['ml', 'ml', /^ml\b/i], ['g', 'g', /^(?:g|grams?)\b/i], ['pint', 'pints', /^pints?\b/i], ['quart', 'quarts', /^(?:qts?|quarts?)\b\.?/i], ['gallon', 'gallons', /^gallons?\b/i],
-    ['can', 'cans', /^cans?\b/i], ['jar', 'jars', /^jars?\b/i], ['package', 'packages', /^(?:pkgs?|packages?)\b\.?/i], ['carton', 'cartons', /^cartons?\b/i], ['container', 'containers', /^containers?\b/i], ['tub', 'tubs', /^tubs?\b/i],
+  const UNITS = [['tbsp', 'tbsp', /^(?:T(?!-)|[Tt]bsps?|TBSP|tbs|[Tt]ablespoons?)\b\.?/], ['tsp', 'tsp', /^(?:t|[Tt]sps?|[Tt]easpoons?)\b\.?/], ['cup', 'cups', /^(?:c|cups?)\b\.?/i], ['fl oz', 'fl oz', /^fl\.? ?oz\b\.?/i], ['oz', 'oz', /^(?:oz|ounces?)\b\.?/i],
+    ['lb', 'lb', /^(?:lbs?|pounds?)\b\.?/i], ['ml', 'ml', /^ml\b/i], ['g', 'g', /^(?:g|grams?)\b/i], ['pint', 'pints', /^pints?\b/i], ['quart', 'quarts', /^(?:qts?|quarts?)\b\.?/i], ['gallon', 'gallons', /^gallons?\b/i], ['liter', 'liters', /^(?:liters?|litres?)\b/i], ['kg', 'kg', /^(?:kg|kilos?|kilograms?)\b/i],
+    ['can', 'cans', /^cans?\b/i], ['jar', 'jars', /^jars?\b/i], ['package', 'packages', /^(?:pkgs?|packages?)\b\.?/i], ['carton', 'cartons', /^cartons?\b/i], ['container', 'containers', /^containers?\b/i], ['tub', 'tubs', /^tubs?\b/i], ['bag', 'bags', /^bags?\b/i], ['box', 'boxes', /^box(?:es)?\b/i], ['bottle', 'bottles', /^bottles?\b/i],
     ['bunch', 'bunches', /^bunch(?:es)?\b/i], ['head', 'heads', /^heads?\b/i], ['heart', 'hearts', /^hearts?\b/i], ['bulb', 'bulbs', /^bulbs?\b/i], ['loaf', 'loaves', /^(?:loaf|loaves)\b/i], ['stick', 'sticks', /^sticks?\b/i], ['slice', 'slices', /^slices?\b/i],
     ['pinch', 'pinches', /^pinch(?:es)?\b/i], ['dash', 'dashes', /^dash(?:es)?\b/i], ['handful', 'handfuls', /^handfuls?\b/i], ['pod', 'pods', /^pods?\b/i], ['clove', 'cloves', /^cloves?\b(?=\s+(?:of\s+)?garlic)/i]];
-  const PLURAL = Object.fromEntries(UNITS.map(u => [u[0], u[1]])), BOXED = /^(?:can|jar|package|carton|container|tub)$/;
+  const PLURAL = Object.fromEntries(UNITS.map(u => [u[0], u[1]])), BOXED = /^(?:can|jar|package|carton|container|tub|bag|box|bottle)$/;
   const unitOf = s => { for (const [u, , re] of UNITS) { const m = re.exec(s); if (m) return [u, s.slice(m[0].length).replace(/^\s*of\b/i, '').trim()]; } return ['', s]; };
 
   const PREP = /\b(?:chop|minc|dice|slic|grat|peel|seed|melt|soften|cut|cube|drain|thaw|beaten|crushed|rins|cook|divided|to taste|thicken|left|whole$|toast|ground$|pellets|clean|brown|undiluted|whipped|core|coarse|fine|season|available|garnish|sprinkling|cool|uncook|smash|broken|about|give or take|boiled|drizzling|optional|browned|such as broccoli)/i;
@@ -117,6 +117,29 @@
     return { groups: ORDER.map(p => [p, list.filter(r => r.place === p)]).filter(g => g[1].length), open: list, done: rows(done) };
   }
   const text = l => l.groups.map(([p, rs]) => p + '\n' + rs.map(r => '- ' + r.name + (r.amount ? ', ' + r.amount : '')).join('\n')).join('\n\n');
-  const api = { read, build, text, show };
+
+  // For the recipe form: one written line <-> { head } or { amount, unit, name }. Anything it can't split stays whole in the name.
+  const isHead = l => l.length < 60 && /:$/.test(l);
+  function split(line) {
+    const s = String(line).replace(/\s+/g, ' ').trim(); let m;
+    if (isHead(s)) return { head: s.slice(0, -1) };
+    if ((m = /^(?:an? )?(pinch|dash|handful)(?: of)? (.+)$/i.exec(s))) return { amount: '', unit: m[1].toLowerCase(), name: m[2] };
+    if (!(m = AMOUNT.exec(s))) return { amount: '', unit: '', name: s };
+    const rest = s.slice(m[0].length); if (/^["”%\/.-]/.test(rest)) return { amount: '', unit: '', name: s };   // 12" long, 2% milk, 9-inch
+    const [unit, name] = unitOf(rest); return name ? { amount: m[0].trim(), unit, name } : { amount: m[0].trim(), unit: '', name: rest };
+  }
+  function join(r) {
+    if ('head' in r) { const h = r.head.replace(/[:\s]+$/, '').trim(); return h && h + ':'; }
+    const a = r.amount.trim(), m = AMOUNT.exec(a), many = m && num(m[2] || m[1]) > 1;
+    return [a, r.unit && (many ? PLURAL[r.unit] : r.unit), r.name.trim()].filter(Boolean).join(' ').replace(/\s+/g, ' ');
+  }
+  // A tapped number goes with what's there: 1 then ½ makes 1½. Tapping the same one again takes it off.
+  function tap(amount, key) {
+    const m = AMOUNT.exec(amount.trim()), n = m && !m[2] && m[0].trim() === amount.trim() ? num(m[1]) : 0, f = FR[key];
+    let w = Math.floor(n + 0.01), part = n - w; if (part < 0.01) part = 0;
+    if (f) part = Math.abs(part - f) < 0.01 ? 0 : f; else w = w === +key ? 0 : +key;
+    return w + part ? show(w + part) : '';
+  }
+  const api = { read, build, text, show, split, join, tap, isHead, UNITS: UNITS.map(u => u[0]) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Shopping = api;
 })(typeof self !== 'undefined' ? self : this);
