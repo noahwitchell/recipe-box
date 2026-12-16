@@ -3,6 +3,8 @@
 let planBusy = 0, shopRows = [], shopping = null;
 const isPlanned = id => plan.meals.some(m => m.recipe === id);
 
+// "Feeds about 4–6", for this many times the recipe. Empty when there's nothing to go on.
+const feeds = (r, times = 1, a = '', b = '') => { const w = Servings.words(Servings.feeds(r), times); return w && a + (a ? esc(w) : w) + b; };
 function setTab(t) {
   tab = t; document.body.dataset.tab = t;
   const wide = !matchMedia('(max-width: 760px)').matches;
@@ -34,7 +36,7 @@ function drawPlan() {
   put($('#meallist'), meals.map(m => {
     const r = live(m), name = esc(r ? r.title : m.title);
     return `<div class="meal">${r ? `<button class="name" data-meal="${esc(m.recipe)}">${name}</button>` : `<b>${name}</b>`}<button class="x" data-unplan="${esc(m.id)}" aria-label="Take ${name} off the plan">×</button>
-      <div class="opts">${r ? `<select data-day="${esc(m.id)}" aria-label="Day for ${name}">${opt('', 'Any day', !m.day)}${M.WEEK.map(d => opt(d, DAYS[d], d === m.day)).join('')}</select><select data-times="${esc(m.id)}" aria-label="How much of ${name}">${[[0.5, 'Half recipe'], [1, '1 recipe'], [2, 'Double'], [3, 'Triple']].map(([v, l]) => opt(v, l, v === m.times)).join('')}</select>${r.ingredients ? '' : '<small>No ingredients written down</small>'}` : '<small>This recipe was deleted, so it’s not on the list.</small>'}</div></div>`;
+      <div class="opts">${r ? `<select data-day="${esc(m.id)}" aria-label="Day for ${name}">${opt('', 'Any day', !m.day)}${M.WEEK.map(d => opt(d, DAYS[d], d === m.day)).join('')}</select><select data-times="${esc(m.id)}" aria-label="How much of ${name}">${[[0.5, 'Half recipe'], [1, '1 recipe'], [2, 'Double'], [3, 'Triple']].map(([v, l]) => opt(v, l, v === m.times)).join('')}</select>${r.ingredients ? '' : '<small>No ingredients written down</small>'}${feeds(r, m.times, '<small class="feeds">', '</small>')}` : '<small>This recipe was deleted, so it’s not on the list.</small>'}</div></div>`;
   }).join('') + (meals.length || plan.extras.length ? '<button data-newweek style="margin-top:12px">Start a new week</button>' : '<div class="empty">Pick the meals you want this week and the shopping list fills itself in.</div>'));
 
   shopping = Shopping.build(meals.filter(live).map(m => ({ id: m.id, times: m.times, recipe: live(m) })), plan.extras, plan.have);
@@ -54,7 +56,7 @@ function openPicker() {
   d.innerHTML = `<div class="top"><h2>Pick this week’s meals</h2><button class="main" data-done>Done</button></div><div class="find"><input type="search" placeholder="Search" aria-label="Search recipes" autocomplete="off"><div class="chips" role="group" aria-label="Tags">${['', ...tags].map(t => `<button data-t="${esc(t)}">${esc(t || 'All')}</button>`).join('')}</div></div><div class="rows"></div>`;
   const rows = () => {
     const rs = M.search(live().filter(r => !tag || has(r, tag)).sort(M.SORTS.name), q);
-    d.querySelector('.rows').innerHTML = rs.map(r => `<label><input type="checkbox" value="${esc(r.id)}" ${isPlanned(r.id) ? 'checked' : ''}><span>${esc(r.title)}<small>${esc(r.tags.join(', '))}</small></span>${r.rating ? `<span class="stars" style="flex:none">${'★'.repeat(r.rating)}</span>` : ''}</label>`).join('') || `<div class="empty">${q ? 'Nothing matches.' : `No recipes are tagged ${esc(tag)} yet.`}</div>`;
+    d.querySelector('.rows').innerHTML = rs.map(r => `<label><input type="checkbox" value="${esc(r.id)}" ${isPlanned(r.id) ? 'checked' : ''}><span>${esc(r.title)}<small>${esc([feeds(r), r.tags.join(', ')].filter(Boolean).join(' · '))}</small></span>${r.rating ? `<span class="stars" style="flex:none">${'★'.repeat(r.rating)}</span>` : ''}</label>`).join('') || `<div class="empty">${q ? 'Nothing matches.' : `No recipes are tagged ${esc(tag)} yet.`}</div>`;
     d.querySelectorAll('[data-t]').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === tag));
   };
   d.oninput = e => { if (e.target.type === 'search') { q = e.target.value; rows(); } };

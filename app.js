@@ -63,14 +63,14 @@ function drawCard(keep) {
   const draft = keep && $('#cookform') ? [$('#cookform').date.value, $('#cookform').note.value] : null;
   const s = stat(r), lines = t => t.split('\n').map(l => l.trim()).filter(Boolean), head = l => l.length < 60 && /:$/.test(l);
   const ing = lines(r.ingredients).map((l, i) => head(l) ? `<li class="h">${esc(l.slice(0, -1))}</li>` : `<li><label><input type="checkbox" data-cross="${i}" ${crossed.has(i) ? 'checked' : ''}><span>${esc(l)}</span></label></li>`).join('');
-  const st = lines(r.steps), meta = [r.servings && 'Serves ' + r.servings, r.time].filter(Boolean);
-  if (r.servings && !/^[\d\s–-]+$/.test(r.servings)) meta[0] = 'Makes ' + r.servings;
+  const st = lines(r.steps), feeds = Servings.feeds(r), meta = [feeds && !feeds.guess && Servings.words(feeds), r.time, r.source && 'From ' + r.source].filter(Boolean).map(esc);
+  if (feeds && feeds.guess) meta.unshift(`${esc(Servings.words(feeds))} <button class="guess" data-act="servings" title="This is worked out from the ingredients. Click to put in the real number.">(our guess)</button>`);
   const link = safeUrl(r.url);
   el.innerHTML = `
   <div class="tools"><button id="back" data-act="back">‹ Back</button><span class="sp"></span>${s === 'in' ? `<button data-act="plan" aria-pressed="${isPlanned(r.id)}">${isPlanned(r.id) ? 'On the plan' : 'Add to plan'}</button>` : ''}<button data-act="edit">Edit</button>${s === 'in' ? '<button data-act="remove" class="danger">Delete</button>' : ''}</div>
   <article class="paper">
     <h1>${esc(r.title)}</h1>
-    <p class="meta">${[...meta, r.source && 'From ' + r.source].filter(Boolean).map(esc).join(' · ')}${link ? ` · <a href="${esc(link)}" target="_blank" rel="noopener">Web page</a>` : ''}</p>
+    <p class="meta">${meta.join(' · ')}${link ? ` · <a href="${esc(link)}" target="_blank" rel="noopener">Web page</a>` : ''}</p>
     <hr>
     <div class="rate" role="group" aria-label="Rating">${[1, 2, 3, 4, 5].map(n => `<button data-rate="${n}" class="${n <= r.rating ? 'on' : ''}" aria-label="${n} ${n === 1 ? 'star' : 'stars'}" aria-pressed="${n === r.rating}">★</button>`).join('')}</div>
     <div class="tags">${r.tags.map(t => `<button class="tag" data-only="${esc(t)}" title="Show everything tagged ${esc(t)}">${esc(t)}</button>`).join('')}<button data-act="tags">${r.tags.length ? 'Edit tags' : 'Add tags'}</button></div>
@@ -111,6 +111,7 @@ const leave = () => { if (history.state && history.state.card) history.back(); c
 const ACTS = {
   back: () => leave(),
   edit: r => openForm(r),
+  servings: r => { openForm(r); const i = $('#form [name=servings]'); i.scrollIntoView({ block: 'center' }); i.focus(); },
   tags: r => openTags(r.id),
   plan: r => toggleMeal(r, true),
   remove(r) { leave(); change({ id: r.id, set: { removedAt: Date.now() } }, 'Moved to Recently deleted', { removedAt: 0 }); },
@@ -168,6 +169,7 @@ function openTags(id) {
 // ---- the form ----
 function openForm(r) {
   const f = $('#form'), isNew = !r, v = r || Object.assign(M.blank(), { tags: view === 'all' ? [...picked] : [] });
+  const hint = r && Servings.feeds(r);
   const inp = (k, label, ph = '', type = 'text') => `<label class="f">${label}<input name="${k}" type="${type}" value="${esc(v[k])}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
   f.innerHTML = `<form novalidate><div class="top"><h2>${isNew ? 'Add recipe' : 'Edit recipe'}</h2><button type="button" data-f="cancel">Cancel</button><button class="main">Save</button></div><div class="body">
     ${isNew ? `<div class="starter"><button type="button" data-f="paste">Paste a whole recipe</button>${store.canFetch ? '<button type="button" data-f="link">Get it from a web page</button>' : ''}</div><div id="start"></div>` : ''}
@@ -176,7 +178,7 @@ function openForm(r) {
     <fieldset><legend>Tags</legend><div class="pick">${tagBoxes(v.tags)}</div>${newTag}</fieldset>
     <label class="f"><span>Ingredients <small>One per line. End a line with a colon to make it a heading.</small></span><textarea name="ingredients" rows="9">${esc(v.ingredients)}</textarea></label>
     <label class="f"><span>Directions <small>One step per line.</small></span><textarea name="steps" rows="9">${esc(v.steps)}</textarea></label>
-    <div class="two">${inp('servings', 'Servings', '4')}${inp('time', 'Time', '45 min')}</div>
+    <div class="two">${inp('servings', 'Servings', hint && hint.guess ? Servings.words(hint).replace(/^\w+ /, '') + ' (our guess)' : hint && !v.servings ? Servings.words(hint).replace(/^\w+ /, '') : '4')}${inp('time', 'Time', '45 min')}</div>
     <div class="two">${inp('source', 'Who or where it’s from', 'Grandma, a cookbook, a website')}${inp('url', 'Web address', 'https://', 'url')}</div>
     <label class="f">Notes<textarea name="notes" rows="4">${esc(v.notes)}</textarea></label>
   </div></form>`;
