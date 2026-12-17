@@ -1,6 +1,6 @@
 // Keeps the app itself on the phone so it opens with no signal. Recipes are stored separately (store-dropbox.js).
 const CACHE = 'recipe-box-app';
-const SHELL = ['./', 'index.html', 'style.css', 'model.js', 'shopping.js', 'servings.js', 'ingredients.js', 'plan.js', 'config.js', 'store-dropbox.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-180.png'];
+const SHELL = ['./', 'index.html', 'style.css', 'model.js', 'shopping.js', 'card.js', 'servings.js', 'ingredients.js', 'plan.js', 'config.js', 'store-dropbox.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

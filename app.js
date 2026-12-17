@@ -173,7 +173,7 @@ function openForm(r) {
   const hint = r && Servings.feeds(r);
   const inp = (k, label, ph = '', type = 'text') => `<label class="f">${label}<input name="${k}" type="${type}" value="${esc(v[k])}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
   f.innerHTML = `<form novalidate><div class="top"><h2>${isNew ? 'Add recipe' : 'Edit recipe'}</h2><button type="button" data-f="cancel">Cancel</button><button class="main">Save</button></div><div class="body">
-    ${isNew ? `<div class="starter"><button type="button" data-f="paste">Paste a whole recipe</button>${store.canFetch ? '<button type="button" data-f="link">Get it from a web page</button>' : ''}</div><div id="start"></div>` : ''}
+    ${isNew ? `<div class="starter"><button type="button" data-f="card">Add from card</button><button type="button" data-f="paste">Paste a whole recipe</button>${store.canFetch ? '<button type="button" data-f="link">Get it from a web page</button>' : ''}</div><div id="start"></div>` : ''}
     <p class="err" role="alert" hidden></p>
     ${inp('title', 'Name')}
     <fieldset><legend>Tags</legend><div class="pick">${tagBoxes(v.tags)}</div>${newTag}</fieldset>
@@ -194,12 +194,19 @@ function openForm(r) {
   const cancel = () => { if (JSON.stringify(read()) === start && !form.newtag.value.trim() || confirm('Close without saving?')) f.close(); };
   f.oncancel = e => { e.preventDefault(); cancel(); };
   const fill = g => { for (const k of ['title', 'ingredients', 'steps', 'servings', 'time', 'source', 'url', 'notes']) if (g[k]) box(k).value = g[k]; f.querySelector('#start').innerHTML = ''; err(''); form.title.scrollIntoView({ block: 'center' }); };
+  let scanned = '';                                            // kept, so the card's text can be fixed and sorted again
+  const checklist = c => `<div class="notice checks"><p>${c.length ? `<b>Compare ${c.length === 1 ? 'this' : 'these'} with the card</b>` : '<b>Sorted.</b> Nothing looked misread, but check the amounts against the card.'}</p>${c.length ? `<ul>${c.map(x => `<li>${x.line ? `<b>${esc(x.line)}</b> ` : ''}${esc(x.why)}</li>`).join('')}</ul>` : ''}<button type="button" class="quiet" data-f="card">Back to the card’s text</button></div>`;
   f.onclick = async e => {
     if (e.target.closest('[data-addtag]')) addTyped(f);
     const a = e.target.closest('[data-f]'); if (!a) return; const s = f.querySelector('#start');
     if (a.dataset.f === 'cancel') cancel();
     if (a.dataset.f === 'paste') { s.innerHTML = '<label class="f"><span>Paste it here <small>It gets sorted into the boxes below, where you can fix anything.</small></span><textarea id="ptext" rows="8"></textarea></label><button type="button" class="main" data-f="sort" style="margin-top:8px">Sort it</button>'; $('#ptext').focus(); }
     if (a.dataset.f === 'sort') { if ($('#ptext').value.trim()) fill(M.parse($('#ptext').value)); }
+    if (a.dataset.f === 'card') {
+      s.innerHTML = `<label class="f"><span>Text from the card</span><textarea id="ctext" rows="9" placeholder="The card’s words go here"></textarea></label><ol class="how">${store.kind === 'mac' ? '<li>Open a photo of the card in Preview or Photos, select the words and copy them.</li><li>Paste them in the box above.</li>' : '<li>Tap the box, tap it again, then pick <b>Scan Text</b> and point at the card.</li><li>No Scan Text? Take a photo, press and hold on the words, copy them, and paste them here.</li>'}<li>For two columns or a back side, add one part at a time.</li></ol><button type="button" class="main" data-f="sortcard">Sort it</button>`;
+      $('#ctext').value = scanned; $('#ctext').focus();
+    }
+    if (a.dataset.f === 'sortcard') { const t = $('#ctext').value; if (t.trim()) { scanned = t; const c = Card.sort(t); fill(c); ings.mark(c.check.filter(x => x.row).map(x => x.line)); s.innerHTML = checklist(c.check); ings.fit(); s.scrollIntoView({ block: 'start' }); } }
     if (a.dataset.f === 'link') { s.innerHTML = '<label class="f">Web address<input id="plink" type="url" placeholder="https://"></label><button type="button" class="main" data-f="get" style="margin-top:8px">Get recipe</button>'; $('#plink').focus(); }
     if (a.dataset.f === 'get') { a.disabled = true; a.textContent = 'Getting it…'; err(''); try { fill(await store.fromLink($('#plink').value.trim())); } catch (x) { err(x.message); a.disabled = false; a.textContent = 'Get recipe'; } }
   };

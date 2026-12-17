@@ -35,7 +35,7 @@ function ingredientRows(root) {
     else if (b.dataset.i === 'remove') row.remove();
   };
   root.addEventListener('focusin', e => { if (e.target.matches('.amt')) e.target.closest('.irow').append(bar); });
-  root.addEventListener('input', e => { if (e.target.matches('.nm')) grow(e.target); });
+  root.addEventListener('input', e => { const row = e.target.closest('.irow'); if (row) row.classList.remove('check'); if (e.target.matches('.nm')) grow(e.target); });
   // Someone who types "2 cups flour" in the ingredient box gets it sorted into the three boxes.
   root.addEventListener('change', e => {
     if (!e.target.matches('.nm')) return; const row = e.target.closest('.irow'), v = values(row);
@@ -70,6 +70,8 @@ function ingredientRows(root) {
     get value() { return rows().map(lineOf).filter(Boolean).join('\n'); },
     set value(t) { list.replaceChildren(...fromText(t)); if (!list.children.length) list.append(make(blank())); api.fit(); },
     fit() { root.querySelectorAll('.nm').forEach(grow); },
+    // Outlines the rows whose lines look misread; fixing one clears it.
+    mark(lines) { rows().forEach(r => r.classList.toggle('check', !!r.raw && lines.includes(r.raw))); },
     // The first row with an amount or unit but no ingredient, if any.
     unfinished() { const row = rows().find(r => { const v = values(r); return !('head' in v) && !v.name.trim() && (v.amount.trim() || v.unit); }); if (row) { part(row, 'nm').focus(); row.scrollIntoView({ block: 'center' }); } return row && lineOf(row); },
   };
