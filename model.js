@@ -21,18 +21,30 @@
     return { id: PLAN, title: 'Meal plan', meals: rows('meals').filter(m => typeof m.recipe === 'string').map(m => ({ id: m.id, recipe: m.recipe, title: String(m.title || ''), day: WEEK.includes(m.day) ? m.day : '', times: [0.5, 1, 2, 3].includes(+m.times) ? +m.times : 1 })),
       extras: rows('extras').filter(x => typeof x.text === 'string').map(x => ({ id: x.id, text: x.text.slice(0, 120) })), have: [...new Set(list('have').filter(x => typeof x === 'string'))], added: +o.added || 0, updated: +o.updated || 0 };
   }
+  // The pantry is one more file too. items: [{ id, name, key, state: have|low|out, count: number or null, unit }], swaps: the family's own [{ id, need, use }],
+  // noswap: 'recipe id|ingredient' pairs where a swap was turned down.
+  const PANTRY = 'pantry', STATES = ['have', 'low', 'out'];
+  function cleanPantry(o) {
+    const list = k => Array.isArray(o[k]) ? o[k] : [], rows = k => list(k).filter(x => x && typeof x.id === 'string' && x.id), str = (v, n) => String(v || '').slice(0, n);
+    return { id: PANTRY, title: 'Pantry',
+      items: rows('items').filter(x => typeof x.name === 'string' && x.name.trim()).map(x => ({ id: x.id, name: str(x.name, 80).trim(), key: str(x.key, 80), state: STATES.includes(x.state) ? x.state : 'have', count: Number.isFinite(x.count) && x.count >= 0 ? Math.round(x.count * 100) / 100 : null, unit: str(x.unit, 20) })),
+      swaps: rows('swaps').filter(x => typeof x.need === 'string' && typeof x.use === 'string' && x.need.trim() && x.use.trim()).map(x => ({ id: x.id, need: str(x.need, 80).trim(), use: str(x.use, 80).trim() })),
+      noswap: [...new Set(list('noswap').filter(x => typeof x === 'string'))], added: +o.added || 0, updated: +o.updated || 0 };
+  }
   // Lists in a plan: push adds or replaces by id, pull removes by id. Either takes one or several.
   function applyPlan(rec, ch) {
-    const r = cleanPlan(Object.assign({}, rec, ch.set)), many = v => [].concat(v);
-    for (const [k, v] of Object.entries(ch.push || {})) for (const x of many(v)) { if (k === 'have') r.have.push(x); else { const i = r[k].findIndex(y => y.id === x.id); if (i < 0) r[k].push(x); else r[k][i] = x; } }
-    for (const [k, v] of Object.entries(ch.pull || {})) r[k] = r[k].filter(x => !many(v).includes(k === 'have' ? x : x.id));
-    r.added = r.added || ch.at; r.updated = Math.max(r.updated, ch.at); return cleanPlan(r);
+    const tidy = ch.id === PANTRY ? cleanPantry : cleanPlan, flat = k => k === 'have' || k === 'noswap';
+    const r = tidy(Object.assign({}, rec, ch.set)), many = v => [].concat(v);
+    for (const [k, v] of Object.entries(ch.push || {})) for (const x of many(v)) { if (!Array.isArray(r[k])) continue; if (flat(k)) r[k].push(x); else { const i = r[k].findIndex(y => y.id === x.id); if (i < 0) r[k].push(x); else r[k][i] = x; } }
+    for (const [k, v] of Object.entries(ch.pull || {})) if (Array.isArray(r[k])) r[k] = r[k].filter(x => !many(v).includes(flat(k) ? x : x.id));
+    r.added = r.added || ch.at; r.updated = Math.max(r.updated, ch.at); return tidy(r);
   }
   // Make any object read from a file safe to use.
   function clean(o) {
     const r = blank();
     if (!o || typeof o !== 'object') return r;
     if (o.id === PLAN) return cleanPlan(o);
+    if (o.id === PANTRY) return cleanPantry(o);
     r.id = String(o.id || '');
     for (const k of TEXT) r[k] = typeof o[k] === 'string' ? o[k] : '';
     const strings = a => Array.isArray(a) ? a.filter(x => typeof x === 'string' && x.trim()) : [];
@@ -59,7 +71,7 @@
   // A change is { id, at, set: {field: value}, push: {cooked|photos|tags: item}, pull: {cooked: id | photos: name | tags: name} }.
   // Changes are applied on top of the newest copy, so edits to different fields on two devices both survive.
   function apply(rec, ch) {
-    if (ch.id === PLAN) return applyPlan(rec, ch);
+    if (ch.id === PLAN || ch.id === PANTRY) return applyPlan(rec, ch);
     const r = clean(Object.assign({}, rec ? clean(rec) : {}, ch.set || {}, { id: ch.id }));   // clean first, so old categories can't come back over new tags
     for (const [k, v] of Object.entries(ch.push || {})) {
       if (k === 'cooked' && !r.cooked.some(c => c.id === v.id)) r.cooked.push(v);
@@ -133,6 +145,6 @@
     return out;
   }
 
-  const api = { PLAN, WEEK, PINNED, STARTERS, KEEP_DAYS, DAY, blank, clean, newId, goodId, goodPhoto, apply, status, daysLeft, tidyTag, sameTag, fold, lastCooked, search, SORTS, parse };
+  const api = { PLAN, PANTRY, WEEK, PINNED, STARTERS, KEEP_DAYS, DAY, blank, clean, newId, goodId, goodPhoto, apply, status, daysLeft, tidyTag, sameTag, fold, lastCooked, search, SORTS, parse };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Model = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -140,6 +140,6 @@
     if (f) part = Math.abs(part - f) < 0.01 ? 0 : f; else w = w === +key ? 0 : +key;
     return w + part ? show(w + part) : '';
   }
-  const api = { read, build, text, show, split, join, tap, isHead, UNITS: UNITS.map(u => u[0]) };
+  const api = { read, build, text, show, split, join, tap, isHead, keyOf, num, placeOf: name => place({ name, units: new Set() }), ORDER, WATER, UNITS: UNITS.map(u => u[0]) };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Shopping = api;
 })(typeof self !== 'undefined' ? self : this);

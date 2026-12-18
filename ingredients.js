@@ -6,9 +6,9 @@ const UNIT_OPTIONS = '<option value="">no unit</option>' + UNIT_GROUPS.map(([g, 
 const PRESETS = [['1', '2', '3', '4', '5', '6', '8', '12'], ['⅛', '¼', '⅓', '½', '⅔', '¾']];
 
 function ingredientRows(root) {
-  root.innerHTML = `<div class="irows"></div><div class="iadd"><button type="button" data-i="add">+ Add ingredient</button><button type="button" class="quiet" data-i="head">+ Add section heading</button></div>`;
+  root.innerHTML = `<div class="irows"></div><div class="iadd"><button type="button" data-i="add">+ Add ingredient</button><button type="button" data-i="head">+ Add another part, like a sauce or glaze</button></div>`;
   const list = root.querySelector('.irows'), bar = document.createElement('div'); bar.className = 'presets';
-  bar.innerHTML = PRESETS.map(g => `<div>${g.map(n => `<button type="button" tabindex="-1" data-n="${n}">${n}</button>`).join('')}</div>`).join('');
+  bar.innerHTML = PRESETS.map(g => `<div>${g.map(n => `<button type="button" tabindex="-1" data-n="${n}">${n}</button>`).join('')}</div>`).join('') + '<button type="button" tabindex="-1" class="parthere" data-i="parthere">↑ Start a new part here</button>';
   bar.onmousedown = e => e.preventDefault();                   // keeps the cursor in the amount box
   const rows = () => [...list.children], part = (row, c) => row.querySelector('.' + c);
   const values = row => part(row, 'hd') ? { head: part(row, 'hd').value } : { amount: part(row, 'amt').value, unit: part(row, 'unit').value, name: part(row, 'nm').value };
@@ -16,7 +16,7 @@ function ingredientRows(root) {
   function make(v, raw = '') {
     const row = document.createElement('div'), head = 'head' in v; row.className = 'irow' + (head ? ' ihead' : '');
     row.innerHTML = `<button type="button" class="grip" tabindex="-1" aria-label="Move. Drag, or use the up and down arrow keys" title="Drag to move">⠿</button>` + (head
-      ? '<input class="hd" maxlength="56" placeholder="Section heading, like For the sauce" autocomplete="off" aria-label="Section heading">'
+      ? '<input class="hd" maxlength="56" placeholder="Name this part, like Glaze" autocomplete="off" enterkeyhint="next" aria-label="Name of this part">'
       : `<input class="amt" placeholder="Amount" autocomplete="off" aria-label="Amount"><select class="unit" aria-label="Unit">${UNIT_OPTIONS}</select><textarea class="nm" rows="1" placeholder="Ingredient" autocomplete="off" enterkeyhint="next" aria-label="Ingredient"></textarea>`)
       + '<button type="button" class="x" data-i="remove" aria-label="Remove this line" title="Remove">×</button>';
     set(row, v); row.raw = raw; row.was = JSON.stringify(values(row)); return row;
@@ -25,16 +25,24 @@ function ingredientRows(root) {
   const lineOf = row => row.raw && JSON.stringify(values(row)) === row.was ? row.raw : Shopping.join(values(row));
   const fromText = t => t.split('\n').map(l => l.trim()).filter(Boolean).map(l => make(Shopping.split(l), l));
   function add(v, after) { const row = make(v); after ? after.after(row) : list.append(row); part(row, 'head' in v ? 'hd' : 'amt').focus(); row.scrollIntoView({ block: 'nearest' }); return row; }
+  // A new part starts above the given row, or at the end. Ingredients at the top with no heading get one to name; left empty, it isn't saved.
+  function newPart(before) {
+    const last = rows().pop(); if (!before && last && !lineOf(last)) { if (part(last, 'hd')) return part(last, 'hd').focus(); last.remove(); }
+    const top = rows()[0]; if (top && top !== before && !part(top, 'hd')) { const h = make({ head: '' }); part(h, 'hd').placeholder = 'Name this part, like Sheet pan'; top.before(h); }
+    const row = make({ head: '' }); before ? before.before(row) : list.append(row, make(blank())); part(row, 'hd').focus(); row.scrollIntoView({ block: 'nearest' });
+  }
   const blank = () => ({ amount: '', unit: '', name: '' });
 
   root.onclick = e => {
     const b = e.target.closest('button'); if (!b) return; const row = b.closest('.irow');
     if (b.dataset.n) { const a = part(row, 'amt'); a.value = Shopping.tap(a.value, b.dataset.n); }
     else if (b.dataset.i === 'add') { const last = rows().pop(); last && !lineOf(last) && !part(last, 'hd') ? part(last, 'amt').focus() : add(blank()); }
-    else if (b.dataset.i === 'head') add({ head: '' });
+    else if (b.dataset.i === 'head') newPart();
+    else if (b.dataset.i === 'parthere') newPart(row);
     else if (b.dataset.i === 'remove') row.remove();
   };
-  root.addEventListener('focusin', e => { if (e.target.matches('.amt')) e.target.closest('.irow').append(bar); });
+  root.addEventListener('focusin', e => { const row = e.target.closest('.irow'); if (e.target.matches('.hd')) bar.remove(); if (!row || !e.target.matches('.amt, .nm')) return;
+    bar.classList.toggle('slim', !e.target.matches('.amt')); const up = row.previousElementSibling; bar.lastChild.hidden = !up || !!part(up, 'hd'); row.append(bar); });
   root.addEventListener('input', e => { const row = e.target.closest('.irow'); if (row) row.classList.remove('check'); if (e.target.matches('.nm')) grow(e.target); });
   // Someone who types "2 cups flour" in the ingredient box gets it sorted into the three boxes.
   root.addEventListener('change', e => {

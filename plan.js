@@ -8,7 +8,7 @@ const feeds = (r, times = 1, a = '', b = '') => { const w = Servings.words(Servi
 function setTab(t) {
   tab = t; document.body.dataset.tab = t;
   const wide = !matchMedia('(max-width: 760px)').matches;
-  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === t || (wide && t === 'shop' && b.dataset.tab === 'plan')));
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === t || (wide && t === 'shop' && b.dataset.tab === 'plan') || (t === 'make' && b.dataset.tab === 'pantry')));
 }
 async function changePlan(ch, say, undo) {
   ch = Object.assign({ id: M.PLAN, at: Date.now() }, ch); ch.set = Object.assign({ title: 'Meal plan' }, ch.set);
@@ -39,15 +39,16 @@ function drawPlan() {
       <div class="opts">${r ? `<select data-day="${esc(m.id)}" aria-label="Day for ${name}">${opt('', 'Any day', !m.day)}${M.WEEK.map(d => opt(d, DAYS[d], d === m.day)).join('')}</select><select data-times="${esc(m.id)}" aria-label="How much of ${name}">${[[0.5, 'Half recipe'], [1, '1 recipe'], [2, 'Double'], [3, 'Triple']].map(([v, l]) => opt(v, l, v === m.times)).join('')}</select>${r.ingredients ? '' : '<small>No ingredients written down</small>'}${feeds(r, m.times, '<small class="feeds">', '</small>')}` : '<small>This recipe was deleted, so it’s not on the list.</small>'}</div></div>`;
   }).join('') + (meals.length || plan.extras.length ? '<button data-newweek style="margin-top:12px">Start a new week</button>' : '<div class="empty">Pick the meals you want this week and the shopping list fills itself in.</div>'));
 
-  shopping = Shopping.build(meals.filter(live).map(m => ({ id: m.id, times: m.times, recipe: live(m) })), plan.extras, plan.have);
+  shopping = pantryShop(Shopping.build(meals.filter(live).map(m => ({ id: m.id, times: m.times, recipe: live(m) })), plan.extras, plan.have));
   shopRows = [];
-  const row = (r, got) => `<div class="item ${got ? 'got' : ''}"><label><input type="checkbox" data-have="${shopRows.push({ r, got }) - 1}" ${got ? 'checked' : ''}><b>${esc(r.name)}</b><em>${esc(r.amount)}</em>${r.from.length ? `<small>${esc(r.from.join(', '))}</small>` : ''}</label>${r.extra ? `<button class="x" data-unextra="${esc(r.extra)}" aria-label="Remove ${esc(r.name)}">×</button>` : ''}</div>`;
-  const { groups, open: need, done } = shopping;
+  const row = (r, got) => `<div class="item ${got ? 'got' : ''}"><label><input type="checkbox" data-have="${shopRows.push({ r, got }) - 1}" ${got ? 'checked' : ''}><b>${esc(r.name)}</b><em>${esc(r.amount)}</em>${r.from.length || r.note ? `<small>${r.note ? `<i>${esc(r.note)}</i>${r.from.length ? ' · ' : ''}` : ''}${esc(r.from.join(', '))}</small>` : ''}</label>${r.extra ? `<button class="x" data-unextra="${esc(r.extra)}" aria-label="Remove ${esc(r.name)}">×</button>` : ''}</div>`;
+  const { groups, open: need, done, here } = shopping; let swapsOn = false; try { swapsOn = localStorage.getItem('rb.useSwaps') === '1'; } catch { }
   put($('#shoplist'), (need.length ? `<p class="muted">Check off anything you already have. ${need.length} left to buy.</p>` : done.length ? '<div class="empty">You have everything.</div>' : '<div class="empty">Nothing to buy yet.</div>')
-    + groups.map(([name, rs]) => `<h2>${name}</h2>` + rs.map(r => row(r)).join('')).join('') + (done.length ? `<h2>Have it (${done.length})</h2>` + done.map(r => row(r, true)).join('') : ''));
+    + (inUse() ? `<label class="swapsopt"><input type="checkbox" id="useswaps" ${swapsOn ? 'checked' : ''}> Use good swaps from the pantry</label>` : '')
+    + groups.map(([name, rs]) => `<h2>${name}</h2>` + rs.map(r => row(r)).join('')).join('') + (here.length ? `<h2>Already in the pantry (${here.length})</h2>` + here.map(r => row(r, true)).join('') : '') + (done.length ? `<h2>Have it (${done.length})</h2>` + done.map(r => row(r, true)).join('') : ''));
   $('#copylist').disabled = !need.length;
-  $('#tabs [data-tab=plan]').textContent = 'Meal plan' + (plan.meals.length ? ` (${plan.meals.length})` : '');
-  $('#tabs [data-tab=shop]').textContent = 'Shopping' + (need.length ? ` (${need.length})` : '');
+  $('#tabs [data-tab=plan]').innerHTML = '<span class="long">Meal plan</span><span class="short">Meals</span>' + (plan.meals.length ? ` <small>${plan.meals.length}</small>` : '');
+  $('#tabs [data-tab=shop]').innerHTML = 'Shopping' + (need.length ? ` <small>${need.length}</small>` : '');
 }
 
 function openPicker() {
@@ -75,7 +76,8 @@ $('#plan').addEventListener('click', e => {
 });
 $('#plan').addEventListener('change', e => {
   const d = e.target.dataset, edit = (id, f) => { const m = plan.meals.find(x => x.id === id); if (m) changePlan({ push: { meals: Object.assign({}, m, f) } }); };
-  if (d.have) { const { r, got } = shopRows[+d.have]; changePlan(got ? { pull: { have: r.ids } } : { push: { have: r.ids } }); }
+  if (e.target.id === 'useswaps') { try { localStorage.setItem('rb.useSwaps', e.target.checked ? '1' : ''); } catch { } drawPlan(); }
+  if (d.have) { const { r, got } = shopRows[+d.have]; if (r.note && got && !plan.have.some(x => r.ids.includes(x))) return drawPlan(); changePlan(got ? { pull: { have: r.ids } } : { push: { have: r.ids } }); if (!got) stockFromShop(r); }
   if (d.day) edit(d.day, { day: e.target.value });
   if (d.times) edit(d.times, { times: +e.target.value });
 });

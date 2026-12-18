@@ -63,7 +63,8 @@ function drawCard(keep) {
   if (!r) { open = null; el.innerHTML = '<div class="empty" style="margin-top:30vh">Pick a recipe to open its card.</div>'; return; }
   const draft = keep && $('#cookform') ? [$('#cookform').date.value, $('#cookform').note.value] : null;
   const s = stat(r), lines = t => t.split('\n').map(l => l.trim()).filter(Boolean), head = Shopping.isHead;
-  const ing = lines(r.ingredients).map((l, i) => head(l) ? `<li class="h">${esc(l.slice(0, -1))}</li>` : `<li><label><input type="checkbox" data-cross="${i}" ${crossed.has(i) ? 'checked' : ''}><span>${esc(l)}</span></label></li>`).join('');
+  const notes = pantryNotes(r);
+  const ing = lines(r.ingredients).map((l, i) => head(l) ? `<li class="h">${esc(l.slice(0, -1))}</li>` : `<li><label><input type="checkbox" data-cross="${i}" ${crossed.has(i) ? 'checked' : ''}><span>${esc(l)}${notes[i] ? `<small class="pt">${esc(notes[i])}</small>` : ''}</span></label></li>`).join('');
   const st = lines(r.steps), feeds = Servings.feeds(r), meta = [feeds && !feeds.guess && Servings.words(feeds), r.time, r.source && 'From ' + r.source].filter(Boolean).map(esc);
   if (feeds && feeds.guess) meta.unshift(`${esc(Servings.words(feeds))} <button class="guess" data-act="servings" title="This is worked out from the ingredients. Click to put in the real number.">(our guess)</button>`);
   const link = safeUrl(r.url);
@@ -93,7 +94,7 @@ async function photoUrl(n) {
   if (!urls.has(n)) { const b = await store.photo(n).catch(() => null); if (!b) return ''; urls.set(n, URL.createObjectURL(b)); }
   return urls.get(n);
 }
-function draw() { drawNav(); drawList(); drawCard(true); drawPlan(); }
+function draw() { drawNav(); drawList(); drawCard(true); drawPlan(); drawKitchen(); }
 
 // ---- changes ----
 async function change(ch, say, undo) {
@@ -260,7 +261,9 @@ async function look(n) {
 }
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'cookform') return; e.preventDefault(); const f = e.target, date = f.date.value, note = f.note.value.trim(); if (!date) return;
-  f.note.value = ''; if (!await change({ id: open, push: { cooked: { id: M.newId('c'), date, note } } }, 'Logged') && $('#cookform')) $('#cookform').note.value = note;
+  const r = all.get(open); f.note.value = '';
+  if (!await change({ id: open, push: { cooked: { id: M.newId('c'), date, note } } }, 'Logged')) { if ($('#cookform')) $('#cookform').note.value = note; return; }
+  if (date === today()) afterCooking(r);
 });
 $('#q').addEventListener('input', () => { drawList(); $('#list').scrollTop = 0; });
 $('#sort').addEventListener('change', () => { try { localStorage.setItem('rb.sort', $('#sort').value); } catch { } drawList(); });
@@ -275,7 +278,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 'f') { e.preventDefault(); setTab('recipes'); $('#q').focus(); $('#q').select(); } if ((e.metaKey || e.ctrlKey) && e.key === 'n' && !document.querySelector('dialog[open]')) { e.preventDefault(); setTab('recipes'); openForm(); } });
 
-function load(s) { all = new Map(s.recipes.filter(r => r.id !== M.PLAN).map(r => [r.id, r])); if (!planBusy) plan = s.recipes.find(r => r.id === M.PLAN) || M.clean({ id: M.PLAN }); problems = s.problems || []; draw(); }
+function load(s) { all = new Map(s.recipes.filter(r => r.id !== M.PLAN && r.id !== M.PANTRY).map(r => [r.id, r])); if (!planBusy) plan = s.recipes.find(r => r.id === M.PLAN) || M.clean({ id: M.PLAN }); if (!pantryBusy) pantry = s.recipes.find(r => r.id === M.PANTRY) || M.clean({ id: M.PANTRY }); problems = s.problems || []; draw(); }
 document.addEventListener('DOMContentLoaded', async () => {
   try { $('#sort').value = localStorage.getItem('rb.sort') || 'name'; } catch { }
   if (!$('#sort').value) $('#sort').value = 'name';

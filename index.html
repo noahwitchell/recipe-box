@@ -12,7 +12,7 @@
 </head>
 <body>
 <div id="app">
- <nav id="tabs" aria-label="Sections"><button data-tab="recipes">Recipes</button><button data-tab="plan">Meal plan</button><button data-tab="shop">Shopping list</button></nav>
+ <nav id="tabs" aria-label="Sections"><button data-tab="recipes">Recipes</button><button data-tab="plan">Meal plan</button><button data-tab="shop">Shopping list</button><button data-tab="pantry">Pantry</button></nav>
  <div id="box">
   <nav id="side" aria-label="Tags"></nav>
   <section id="browse">
@@ -33,14 +33,24 @@
     <form id="extraform" class="bar"><input name="text" placeholder="Add anything else, like milk" maxlength="120" autocomplete="off" aria-label="Something else to buy"><button>Add</button></form>
     <div id="shoplist"></div></section>
  </div>
+ <div id="kitchen">
+  <section id="make"><div class="bar"><button id="backpantry" class="quiet">‹ Pantry</button><h1>What can we make?</h1></div><div id="makechips" class="chips" role="group" aria-label="Tags"></div><div id="makelist"></div></section>
+  <section id="stock"><div class="bar"><h1>Pantry</h1><button id="tomake" class="main">What can we make?</button></div>
+    <form id="stockform" class="bar"><textarea name="text" rows="1" placeholder="Add what you have, like 2 cans beans" autocomplete="off" aria-label="Add to the pantry"></textarea><button class="main">Add</button></form>
+    <div class="bar"><input id="stockq" type="search" placeholder="Find in the pantry" autocomplete="off" aria-label="Find in the pantry"><button id="restock" hidden></button></div>
+    <div id="stocklist"></div></section>
+ </div>
 </div>
 <dialog id="form"></dialog>
 <dialog id="tagger"></dialog>
 <dialog id="picker"></dialog>
 <dialog id="look"></dialog>
+<dialog id="used"></dialog>
 <div id="toast" role="status" hidden></div>
 <script src="model.js"></script>
 <script src="shopping.js"></script>
+<script src="swaps.js"></script>
+<script src="pantry.js"></script>
 <script src="card.js"></script>
 <script src="servings.js"></script>
 <script src="config.js"></script>
@@ -48,5 +58,6 @@
 <script src="ingredients.js"></script>
 <script src="app.js"></script>
 <script src="plan.js"></script>
+<script src="kitchen.js"></script>
 </body>
 </html>
